@@ -82,9 +82,9 @@ Las claves se guardan en el backend con BCrypt. La app no guarda ninguna clave.
 
 | Exigencia del enunciado | Estado |
 |---|---|
-| Proyecto completo: app movil + backend | 47 archivos Kotlin en la app, 42 en el backend |
+| Proyecto completo: app movil + backend | 48 archivos Kotlin en la app, 42 en el backend |
 | Aplicacion consumiendo la API REST | 18 endpoints consumidos de los 24 disponibles |
-| Autenticacion | JWT firmado con HS256, claves con BCrypt, autorizacion por recinto |
+| Autenticacion | JWT firmado con HS384, claves con BCrypt, autorizacion por recinto |
 | Base de datos del servidor | H2 en archivo, 14 tablas, con persistencia entre reinicios |
 | Base de datos local | Room con 7 tablas, como cache de la API |
 | Lectura de codigos QR | ML Kit Google Code Scanner, sin permiso de camara |

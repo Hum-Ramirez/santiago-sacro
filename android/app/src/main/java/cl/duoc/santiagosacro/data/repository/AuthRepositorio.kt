@@ -19,7 +19,8 @@ import cl.duoc.santiagosacro.data.remote.dto.RegistroPeticion
  * dispositivo puede leer y modificar, no autoriza nada; solo simula el flujo.
  * En la entrega anterior eso era lo unico posible porque no habia conexion, y
  * el token era el texto "local-" mas el id. Ahora el token es un JWT real,
- * firmado con HS256 por JwtService del backend.
+ * firmado con HS384 por JwtService del backend. El algoritmo lo elige jjwt
+ * segun el largo de la clave secreta, no se nombra en el codigo.
  *
  * De ahi se sigue la regla del proyecto: LEER funciona sin conexion, pero
  * INICIAR SESION y ESCRIBIR necesitan servidor.
