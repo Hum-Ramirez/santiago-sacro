@@ -81,13 +81,18 @@ POST /api/auth/login
 
 **En el backend**
 `AuthController.login()` **linea 23** -> `AuthService.login()` **linea 49** ->
-`UsuarioRepository` -> `security/JwtService.kt`, que firma el token con HS256
+`UsuarioRepository` -> `security/JwtService.kt`, que firma el token con HS384
 
 **Que mostrar**
 La respuesta trae el campo `token`: un JWT de tres partes separadas por puntos.
 Vale la pena decir que no esta encriptado sino **firmado**: cualquiera puede
 leer su contenido, pero nadie puede falsificarlo sin la clave secreta, que esta
 en `application.yml` bajo `santiagosacro.jwt.secreto`.
+
+El algoritmo no se elige en el codigo: `JwtService` llama a `signWith(clave)` sin
+nombrarlo, y jjwt toma el mas fuerte que soporte el largo de la clave. Con 424
+bits resulta HS384. El texto del secreto dice "hs256", pero es solo una cadena
+de caracteres y no decide nada.
 
 Desde ese momento el interceptor de `ClienteRetrofit.kt` adjunta el token en
 cada peticion, y `security/JwtAuthFilter.kt` lo valida al llegar.
