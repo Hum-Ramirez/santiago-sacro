@@ -1,7 +1,7 @@
 # Santiago Sacro — App Android
 
 Aplicacion movil del MVP **Santiago Sacro**, asignatura DSY1105, Duoc UC.
-Entrega correspondiente a la Prueba 2.
+Entrega correspondiente a la Prueba 3.
 
 ## 1. Tecnologias
 
@@ -10,189 +10,259 @@ Entrega correspondiente a la Prueba 2.
 | Lenguaje | Kotlin 2.0 |
 | UI | Jetpack Compose + Material Design 3 |
 | Arquitectura | MVVM + Navigation Compose |
-| Persistencia local | Room (SQLite) — 7 tablas |
+| Red | Retrofit + OkHttp, con interceptor del token JWT |
+| Cache local | Room (SQLite) — 7 tablas |
 | Lectura de QR | ML Kit Google Code Scanner |
 | Recurso nativo | GPS (FusedLocationProvider) |
-| Red | Retrofit + OkHttp — construida, sin consumir en esta entrega |
 | minSdk / targetSdk | 24 / 35 |
 
-## 2. Nota sobre la conexion con el backend
+## 2. La estrategia de datos
 
-El enunciado de la Prueba 2 indica que la aplicacion movil **no debe conectarse
-al backend en esta etapa**. En consecuencia:
+La aplicacion consume la API REST del backend. Room dejo de ser la fuente de
+datos y paso a ser un **cache**:
 
-- La **base de datos local es la fuente de datos** de toda la aplicacion, no un
-  cache de respaldo.
-- La capa de red (`data/remote`) sigue construida y compilando, pero **ningun
-  repositorio la consume**. Queda lista para la Unidad 3.
-- La aplicacion arranca y funciona completa sin ningun servidor encendido.
+```
+Pantalla -> ViewModel -> Repositorio -> API REST (fuente de verdad)
+                              |              |
+                              |              v
+                              |           Room (copia local)
+                              v
+                     si la red falla, lee de Room
+```
 
-El cambio se hizo sin modificar pantallas ni ViewModels: los repositorios
-conservaron sus firmas y solo cambio de donde construyen los DTO.
+Donde si y donde no hay respaldo local:
+
+| Operacion | Respaldo sin conexion | Por que |
+|---|---|---|
+| Recintos, fichas, cartelera | Si | Contenido que cambia poco |
+| Solicitudes del visitante | Si | El ultimo estado conocido sirve |
+| Avisos vigentes | No | Un aviso vencido es peor que ninguno |
+| Bandeja del encargado | No | Dato operativo, se necesita fresco |
+| Iniciar sesion | No | El token lo tiene que firmar el servidor |
+| Cualquier escritura | No | Sin autorizacion no se puede guardar |
+
+Los dos archivos que sostienen la traduccion entre los dos modelos:
+
+- `data/repository/MapeadoresLocales.kt` — filas de Room hacia los DTO
+- `data/repository/MapeadoresRemotos.kt` — DTO de la API hacia filas de Room
 
 ## 3. Como ejecutar
 
-1. Abrir la carpeta `android` en Android Studio y esperar la sincronizacion de Gradle.
-2. Ejecutar en un emulador **con Google Play Services** (el lector de QR lo
-   necesita) o en un telefono fisico.
-3. No hay que levantar nada mas. Los datos se siembran solos en el primer arranque.
+1. **Levantar el backend primero** (ver `../README.md`). Sin el, la aplicacion
+   arranca igual, pero con los datos sembrados localmente.
+2. Abrir la carpeta `android` en Android Studio y esperar la sincronizacion de
+   Gradle.
+3. Ejecutar en un emulador **con Google Play Services** (el lector de QR lo
+   necesita).
 
-Para probar el QR, generar un codigo con el texto `SANTIAGOSACRO-RECINTO-2`.
-El numero final es el id del recinto: 1 Catedral, 2 San Francisco, 3 La Merced,
-4 Santo Domingo, 5 San Agustin, 6 Sacramentinos.
+La direccion del backend esta en `app/build.gradle.kts`, en el campo `URL_API`
+de `defaultConfig`. Por omision es `http://10.0.2.2:8080/`.
 
-En el emulador, la camara trasera debe configurarse como `Webcam0` para poder
-escanear un codigo mostrado frente al computador.
+### Probar en un telefono fisico
 
-Pruebas unitarias:
+`10.0.2.2` es un alias que **solo el emulador** traduce al localhost del
+computador. En un telefono real no apunta a ninguna parte. Para probar en un
+dispositivo:
+
+1. Averiguar la IP local del computador con `ipconfig` (por ejemplo
+   `192.168.1.10`).
+2. En `app/build.gradle.kts`, comentar la linea de `URL_API` con `10.0.2.2` y
+   descomentar la siguiente, con esa IP.
+3. En `app/src/main/res/xml/network_security_config.xml`, descomentar el
+   `<domain>` y poner la misma IP.
+4. El telefono y el computador tienen que estar en la misma red, y el firewall
+   de Windows debe permitir el puerto 8080.
+
+Si la IP del computador cambia, hay que repetir los pasos 2 y 3 y volver a
+compilar.
+
+### Seguridad de red
+
+El trafico HTTP sin cifrar esta permitido **solo** hacia las direcciones
+declaradas en `res/xml/network_security_config.xml`, referenciado desde el
+manifest con `android:networkSecurityConfig`. Se hace asi, dominio por dominio,
+en vez de usar `android:usesCleartextTraffic="true"`, que abriria el HTTP hacia
+cualquier servidor de internet.
+
+### Pruebas unitarias
 
 ```bash
 ./gradlew testDebugUnitTest
 ```
 
-### Cuentas de prueba
+## 4. APK firmado
 
-| Correo | Clave | Rol |
-|---|---|---|
-| `visitante@correo.cl` | `Visita123` | Visitante |
-| `encargado.sanfrancisco@iglesiadesantiago.cl` | `Encargado123` | Encargado de San Francisco |
-| `encargado.lamerced@iglesiadesantiago.cl` | `Encargado123` | Encargado de La Merced |
-| `admin@santiagosacro.cl` | `Admin123` | Administrador |
+### Generar el keystore
 
-Las claves se guardan en texto plano en la tabla local. Es una decision
-consciente: una validacion que corre en el propio telefono es una demostracion
-del flujo de acceso, no un control de seguridad. La autenticacion real vive en
-el backend, con BCrypt y JWT.
+Una sola vez, desde la carpeta `android`:
 
-## 4. Pantallas construidas
+```bash
+keytool -genkeypair -v -keystore santiago-sacro.jks \
+    -alias santiago-sacro -keyalg RSA -keysize 2048 -validity 10000
+```
 
-| Pantalla | Archivo | Que resuelve |
-|---|---|---|
-| Mapa | `PantallaMapa.kt` | HU03, HU07, HU08: mapa ilustrado, busqueda y GPS |
-| Ficha patrimonial | `PantallaFicha.kt` | HU04, HU06, HU26: datos, horarios, patrimonio, favorito |
-| Cartelera | `PantallaCartelera.kt` | HU09, HU27: eventos y filtro por categoria |
-| Mi ruta | `PantallaRuta.kt` | HU16, HU17, HU18, HU20: paradas y tiempos estimados |
-| Favoritos | `PantallaFavoritos.kt` | HU26: resuelto solo con Room |
-| Lector QR | `PantallaQr.kt` | HU31: escaneo y apertura de la ficha |
-| Solicitar guia | `PantallaSolicitud.kt` | HU21, HU22: solicitud y seguimiento del estado |
-| Acceso | `PantallaAcceso.kt` | HU01, HU02: login y cierre de sesion |
-| Registro | `PantallaRegistro.kt` | Registro de visitante, siempre con rol VISITANTE |
-| Panel del encargado | `PantallaPanel.kt` | HU11, HU12, HU23, HU24 |
+En Windows, si `keytool` no se encuentra en el PATH, usar el que trae Android
+Studio:
+
+```
+"C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe"
+```
+
+Pide una clave para el keystore, otra para la llave, y algunos datos de
+identificacion. **Anotar las dos claves**: sin ellas el keystore no sirve.
+
+### Configurar las credenciales
+
+Copiar `keystore.properties.ejemplo` como `keystore.properties`, en la misma
+carpeta `android`, y rellenarlo:
+
+```properties
+storeFile=santiago-sacro.jks
+storePassword=la_clave_del_keystore
+keyAlias=santiago-sacro
+keyPassword=la_clave_de_la_llave
+```
+
+Ni `keystore.properties` ni los archivos `.jks` van al repositorio: ya estan en
+`.gitignore`. Dos razones:
+
+1. Cualquiera con el keystore puede firmar una aplicacion haciendose pasar por
+   esta.
+2. Si se pierde, **nunca mas** se puede publicar una actualizacion de la misma
+   aplicacion: Android exige que todas las versiones lleven la misma firma.
+
+El bloque de firma en `build.gradle.kts` esta protegido con `exists()`, asi que
+el proyecto compila igual en un computador que no tenga el keystore; en ese
+caso el APK sale sin firmar.
+
+### Generar el APK
+
+```bash
+./gradlew assembleRelease
+```
+
+El resultado es **un solo archivo**: `app/build/outputs/apk/release/app-release.apk`.
+Pesa entre 10 y 25 MB, y adentro va todo: codigo compilado, recursos, iconos y
+librerias. Un APK es tecnicamente un ZIP; renombrandolo se puede ver el
+`classes.dex`, la carpeta `res/` y el bloque de firma.
+
+Para verificar que quedo firmado:
+
+```bash
+"C:\Users\<usuario>\AppData\Local\Android\Sdk\build-tools\35.0.0\apksigner.bat" verify -v app-release.apk
+```
+
+Version de esta entrega: `versionCode = 3`, `versionName = "3.0"`.
+
+## 5. Pantallas
 
 Son **10 pantallas y 9 ViewModels**: `PantallaAcceso` y `PantallaRegistro`
 comparten `AccesoViewModel`, porque trabajan sobre el mismo estado de sesion.
+Y una sola Activity: navegar es cambiar que Composable se dibuja, no lanzar
+una pantalla nueva del sistema.
 
-## 5. Base de datos local
+| Pantalla | Archivo | Que resuelve |
+|---|---|---|
+| Mapa | `PantallaMapa.kt` | HU03, HU07, HU08, HU28: mapa, busqueda, GPS y avisos |
+| Ficha patrimonial | `PantallaFicha.kt` | HU04, HU06, HU13, HU26 |
+| Cartelera | `PantallaCartelera.kt` | HU09, HU27 |
+| Mi ruta | `PantallaRuta.kt` | HU16, HU17, HU18, HU20 |
+| Favoritos | `PantallaFavoritos.kt` | HU26, resuelto solo con Room |
+| Lector QR | `PantallaQr.kt` | HU31 |
+| Solicitar guia | `PantallaSolicitud.kt` | HU21, HU22 |
+| Acceso | `PantallaAcceso.kt` | HU01, HU02 |
+| Registro | `PantallaRegistro.kt` | Registro de visitante, siempre rol VISITANTE |
+| Panel del encargado | `PantallaPanel.kt` | HU11, HU12, HU23, HU24, HU25 |
+
+## 6. Cache local
 
 Las 7 entidades estan en `data/local/Entidades.kt`, sus consultas en `Daos.kt`,
 y ambas se registran en `BaseDatos.kt`.
 
 | Tabla | Para que |
 |---|---|
-| `recinto_local` | Los 6 recintos de la red |
+| `recinto_local` | Cache de los recintos de la red |
 | `horario_local` | Horario de atencion, relacion 1:N con recinto |
-| `evento_local` | La cartelera |
-| `usuario_local` | Validar el acceso sin backend |
-| `solicitud_local` | Solicitudes de guia y su estado |
-| `favorito` | Marcas del visitante |
-| `parada_ruta` | Paradas del recorrido armado por el visitante |
+| `evento_local` | Cache de la cartelera |
+| `usuario_local` | Cache del perfil: nombre, rol y recinto administrado |
+| `solicitud_local` | Cache de las solicitudes del visitante |
+| `favorito` | Marcas del visitante, solo del dispositivo |
+| `parada_ruta` | Paradas del recorrido, solo del dispositivo |
 
 `CategoriaLocal`, en el mismo archivo, **no es una tabla**: es la proyeccion de
-un `SELECT DISTINCT` sobre `evento_local` que alimenta los chips de categoria.
+un `SELECT DISTINCT` sobre `evento_local` que alimenta los chips de categoria
+cuando no hay conexion.
 
-### El sembrador
+La base esta en **version 5**. El esquema no cambio respecto de la entrega
+anterior, pero la version subio a proposito para que
+`fallbackToDestructiveMigration()` recree la base una vez y no queden mezcladas
+las filas sembradas localmente con las que llegan del servidor, que traen sus
+propios identificadores.
 
-`Sembrador.kt` carga los datos sinteticos. Es el equivalente local del
-`CargaDatosIniciales` del backend, y tiene tres propiedades deliberadas:
-
-- **Siembra perezosa:** corre en la primera lectura desde el repositorio, no al
-  arrancar la app. Asi sembrar y leer ocurren en la misma secuencia y ninguna
-  pantalla puede adelantarse a los datos.
-- **Idempotente:** consulta `COUNT(*)` antes de insertar. Ejecutarlo una vez o
-  cien veces deja el mismo resultado, lo que permite invocarlo en cada lectura.
-- **Fuera del hilo principal:** todas las funciones de los DAO son `suspend`, y
-  Room despacha la consulta a un hilo de fondo. Tocar la base en el hilo de la
-  interfaz esta prohibido y lanza excepcion.
-
-La base usa `fallbackToDestructiveMigration()`: al cambiar el esquema se recrea
-y el sembrador la rellena. Es aceptable porque todos los datos son sinteticos;
-una aplicacion real escribiria migraciones.
-
-## 6. Arquitectura MVVM
-
-```
-Pantalla (Compose)  ->  ViewModel  ->  Repositorio  ->  Room (fuente de datos)
-      ^                    |                        \->  Retrofit (sin usar)
-      |                    v
-      +------------ StateFlow con el estado de la UI
-```
-
-- La **pantalla** solo dibuja y avisa de los eventos del usuario.
-- El **ViewModel** mantiene el estado en un `StateFlow` y sobrevive a los giros
-  de pantalla.
-- El **repositorio** decide de donde salen los datos y traduce las filas de Room
-  a los mismos DTO que antes llegaban de la API (`MapeadoresLocales.kt`).
-- `Contenedor`, en `SantiagoSacroApp.kt`, arma las dependencias a mano, sin Hilt,
-  para que el flujo sea facil de seguir y de explicar.
+`Sembrador.kt` sigue existiendo y siembra datos sinteticos solo si las tablas
+estan vacias. Es lo que permite que la aplicacion muestre algo en su primer
+arranque sin servidor; en cuanto hay conexion, la sincronizacion sobrescribe
+esos datos con los reales.
 
 ## 7. Decisiones defendibles
 
+- **La autorizacion se fue al servidor.** En la entrega anterior
+  `EncargadoRepositorio` comparaba el recinto administrado contra el recinto
+  que se queria modificar, dentro del telefono. Ahora esa verificacion la hace
+  `verificarQueAdministra` del backend, a partir del JWT. El telefono ya no
+  decide quien tiene permiso: solo muestra la respuesta.
+- **El resumen no se guarda con REPLACE.** `GET /api/recintos` devuelve menos
+  campos que los que tiene la tabla local: sin direccion, sin resena y sin los
+  datos de patrimonio, que solo vienen en el detalle. Guardarlo con REPLACE
+  borraria esos campos cada vez que el visitante volviera al mapa. Por eso el
+  cache usa `insertarSiFaltan` mas `actualizarResumen`, que juntos forman un
+  upsert por columnas.
+- **Los horarios se borran antes de insertarse.** Su id es `autoGenerate` y el
+  que entrega la API no trae id: con REPLACE no habria nada que reemplazar y
+  cada sincronizacion agregaria otro juego de filas.
+- **Las categorias se resuelven con un catalogo en memoria.** El evento que
+  entrega la API trae el nombre de la categoria, no su id, y la tabla local
+  necesita el id para que los chips filtren.
 - **Lectura de QR sin permiso de camara:** el Google Code Scanner muestra su
-  propia pantalla dentro de Google Play Services y devuelve solo el texto leido.
-  La aplicacion nunca abre la camara, asi que no declara `CAMERA` ni pide
-  permisos en tiempo de ejecucion.
-- **El QR lleva un identificador, no datos:** el codigo contiene
+  propia pantalla dentro de Google Play Services y devuelve solo el texto. La
+  aplicacion nunca abre la camara, asi que no declara `CAMERA`.
+- **El QR lleva un identificador, no datos:** contiene
   `SANTIAGOSACRO-RECINTO-n`. Asi la informacion se corrige en la base sin
-  reimprimir las placas, el codigo se mantiene legible con poca luz, y el
-  escaneo termina en una consulta a `recinto_local`.
-- **Mapa dibujado con Canvas:** proyecta la latitud y longitud reales sobre el
-  lienzo. Evita depender de una API key de Google Maps y mantiene el estilo del
-  mockup. Migrar a Maps SDK es cambiar un Composable.
-- **GPS opcional:** si el usuario niega el permiso, la app sigue funcionando y
-  simplemente no ordena por cercania. La distancia se calcula con la formula de
-  Haversine en `core/Geo.kt`.
-- **`@Update` contra `UPDATE` por columna:** cambiar el estado de un recinto
-  toca una sola columna y usa un `@Query` con `UPDATE`; aceptar una solicitud
-  cambia tres campos a la vez y usa la anotacion `@Update` con la entidad
-  completa.
-- **`@Insert` con y sin estrategia de conflicto:** los recintos usan
-  `OnConflictStrategy.REPLACE` porque son copias que se actualizan; los usuarios
-  usan `@Insert` sin estrategia, con indice unico sobre el correo, porque ahi un
-  choque es un error de negocio que la app debe informar.
-- **`Flow` solo donde corresponde:** los DAO devuelven `Flow` cuando la pantalla
-  debe reaccionar a un cambio hecho dentro de la app (favoritos, paradas de la
-  ruta) y `suspend` con listas cuando es una consulta puntual.
+  reimprimir las placas de los templos.
+- **Mapa dibujado con Canvas:** proyecta latitud y longitud reales sobre el
+  lienzo. Evita depender de una API key de Google Maps.
 - **El token no se guarda en Room:** vive en `SharedPreferences`, porque es
-  configuracion del dispositivo y no informacion del dominio. Es lo que permite
-  no volver a iniciar sesion al reabrir la app.
-- **Autorizacion por recinto, no solo por rol:** dos usuarios pueden tener rol
-  ENCARGADO y administrar templos distintos, asi que antes de cada escritura se
-  verifica cual recinto administra el usuario de la sesion.
-- **`Resultado<T>`:** envuelve exitos y errores para que la interfaz nunca reciba
-  una excepcion suelta.
+  configuracion del dispositivo y no informacion del dominio.
+- **La app no guarda claves.** `usuario_local` cachea el perfil con la columna
+  `clave` vacia: la autenticacion vive en el backend, con BCrypt.
+- **`Resultado<T>`:** envuelve exitos y errores para que la interfaz nunca
+  reciba una excepcion suelta. Al ser `sealed`, el compilador obliga a cubrir
+  los dos casos.
 
 ## 8. Limitaciones conocidas
 
-Declaradas de forma explicita, con su prioridad MoSCoW del documento de
-historias de usuario:
+Con su prioridad MoSCoW del documento de historias de usuario:
 
-- **HU13 — bloque horario excepcional (Must):** el endpoint existe en el backend;
-  falta la interfaz en el panel del encargado.
-- **HU05 — galeria del recinto (Should):** no hay tabla local de recursos
-  multimedia.
+- **HU14 — sincronizacion (Must), parcial:** sincroniza lecturas con cache, pero
+  no hay cola de escrituras pendientes. Una solicitud creada sin conexion no se
+  guarda para enviarse despues: se informa que hace falta conexion.
+- **HU13 — bloque horario excepcional (Must), parcial:** el visitante los ve en
+  la ficha, porque llegan en el detalle del recinto. Falta la interfaz del
+  panel para que el encargado los cree; el endpoint existe y la app ya lo
+  declara en `ApiSantiagoSacro.registrarBloque()`.
+- **HU25 — disponibilidad de guias (Should), parcial:** los guias ahora vienen
+  del backend con su idioma y disponibilidad reales. Administrarlos desde la
+  app sigue pendiente.
+- **HU10 — ubicar un evento en el mapa (Should), parcial:** la cartelera navega
+  a la ficha del recinto, pero no centra el mapa en el.
+- **HU05 — galeria del recinto (Should):** el backend ya la envia en el campo
+  `galeria` del detalle; falta la interfaz que la muestre.
 - **HU19 — rutas sugeridas (Should):** no implementada en ninguna de las dos capas.
-- **HU25 — disponibilidad de guias (Should):** la nomina esta fija en el codigo,
-  no es administrable.
-- **HU28 y HU29 — avisos (Should):** el backend los soporta; falta la tabla local
-  y la interfaz.
-- **HU30 — editar o cancelar un evento (Should):** el backend lo soporta; falta
-  la interfaz.
-- **HU14 — sincronizacion con la red (Must):** excluida de esta entrega por
-  instruccion del enunciado, no por priorizacion.
-- **HU10 — ubicar un evento en el mapa (Should):** parcial. La cartelera navega a
-  la ficha del recinto, pero no centra el mapa en el.
-- **APK sin firmar** en modo release.
-
-De las 31 historias de usuario, 22 estan implementadas, 1 es parcial, 1 esta
-diferida por instruccion y 7 quedan pendientes. De las 18 historias **Must**,
-16 estan construidas.
+- **HU29 — publicar avisos (Should):** el backend lo soporta en
+  `POST /api/recintos/{id}/avisos`; falta declararlo en la app y la interfaz.
+- **HU30 — editar o cancelar un evento (Should):** el backend lo soporta;
+  falta la interfaz.
+- **Barra inferior con 6 destinos:** Material Design recomienda entre 3 y 5, y
+  con 6 las etiquetas mas largas se parten en dos lineas. El arreglo de fondo
+  es sacar el QR de la barra y dejarlo como accion dentro del mapa, porque es
+  una accion y no un destino.

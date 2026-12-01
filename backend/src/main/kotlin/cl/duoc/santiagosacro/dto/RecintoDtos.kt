@@ -1,5 +1,6 @@
 package cl.duoc.santiagosacro.dto
 
+import com.fasterxml.jackson.annotation.JsonFormat
 import jakarta.validation.constraints.NotNull
 import java.time.LocalDate
 import java.time.LocalTime
@@ -25,6 +26,9 @@ data class RecintoDetalleResponse(
     val latitud: Double,
     val longitud: Double,
     val descripcionHistorica: String,
+    val santoPatrono: String,
+    val anioConstruccion: Int,
+    val fiestaPrincipal: String,
     val estadoApertura: String,
     val horarios: List<HorarioResponse>,
     val bloquesExcepcionales: List<BloqueResponse>,
@@ -35,14 +39,18 @@ data class RecintoDetalleResponse(
 data class HorarioResponse(
     val diaSemana: Int,
     val nombreDia: String,
+    @JsonFormat(pattern = "HH:mm")
     val horaApertura: LocalTime,
+    @JsonFormat(pattern = "HH:mm")
     val horaCierre: LocalTime
 )
 
 data class BloqueResponse(
     val id: Long,
     val fecha: LocalDate,
+    @JsonFormat(pattern = "HH:mm")
     val horaInicio: LocalTime,
+    @JsonFormat(pattern = "HH:mm")
     val horaTermino: LocalTime,
     val motivo: String
 )

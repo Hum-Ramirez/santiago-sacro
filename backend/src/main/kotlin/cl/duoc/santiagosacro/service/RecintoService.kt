@@ -57,6 +57,9 @@ class RecintoService(
             latitud = recinto.latitud,
             longitud = recinto.longitud,
             descripcionHistorica = recinto.descripcionHistorica,
+            santoPatrono = recinto.santoPatrono,
+            anioConstruccion = recinto.anioConstruccion,
+            fiestaPrincipal = recinto.fiestaPrincipal,
             estadoApertura = recinto.estadoApertura.name,
             horarios = recinto.horarios.sortedBy { it.diaSemana }.map { it.aDto() },
             bloquesExcepcionales = bloqueRepository

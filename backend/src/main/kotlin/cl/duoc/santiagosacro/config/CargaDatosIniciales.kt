@@ -72,7 +72,10 @@ class CargaDatosIniciales(
             latitud = -33.4378,
             longitud = -70.6506,
             estado = EstadoApertura.ABIERTO,
-            descripcion = "Ficha de demostracion. La resena historica definitiva la entrega el Area de Cultura."
+            descripcion = "Ficha de demostracion. La resena historica definitiva la entrega el Area de Cultura.",
+            santoPatrono = "Santiago Apostol",
+            anioConstruccion = 1800,
+            fiestaPrincipal = "25 de Julio"
         )
 
         val sanFrancisco = crearRecinto(
@@ -83,7 +86,10 @@ class CargaDatosIniciales(
             latitud = -33.4450,
             longitud = -70.6490,
             estado = EstadoApertura.ABIERTO,
-            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico."
+            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico.",
+            santoPatrono = "San Francisco de Asis",
+            anioConstruccion = 1628,
+            fiestaPrincipal = "4 de Octubre"
         )
 
         val laMerced = crearRecinto(
@@ -94,7 +100,10 @@ class CargaDatosIniciales(
             latitud = -33.4365,
             longitud = -70.6475,
             estado = EstadoApertura.EN_CELEBRACION,
-            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico."
+            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico.",
+            santoPatrono = "Virgen de la Merced",
+            anioConstruccion = 1760,
+            fiestaPrincipal = "24 de septiembre"
         )
 
         val santoDomingo = crearRecinto(
@@ -105,7 +114,10 @@ class CargaDatosIniciales(
             latitud = -33.4340,
             longitud = -70.6520,
             estado = EstadoApertura.CERRADO,
-            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico."
+            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico.",
+            santoPatrono = "Santo Domingo de Guzman",
+            anioConstruccion = 1808,
+            fiestaPrincipal = "8 de agosto"
         )
 
         val sanAgustin = crearRecinto(
@@ -116,7 +128,10 @@ class CargaDatosIniciales(
             latitud = -33.4395,
             longitud = -70.6465,
             estado = EstadoApertura.ABIERTO,
-            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico."
+            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico.",
+            santoPatrono = "San Agustin de Hipona",
+            anioConstruccion = 1625,
+            fiestaPrincipal = "28 de agosto"
         )
 
         val sacramentinos = crearRecinto(
@@ -127,7 +142,10 @@ class CargaDatosIniciales(
             latitud = -33.4512,
             longitud = -70.6494,
             estado = EstadoApertura.CERRADO,
-            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico."
+            descripcion = "Ficha de demostracion con datos sinteticos para el MVP academico.",
+            santoPatrono = "Santisimo Sacramento",
+            anioConstruccion = 1931,
+            fiestaPrincipal = "Corpus Christi"
         )
 
         val recintos = listOf(catedral, sanFrancisco, laMerced, santoDomingo, sanAgustin, sacramentinos)
@@ -256,7 +274,10 @@ class CargaDatosIniciales(
         latitud: Double,
         longitud: Double,
         estado: EstadoApertura,
-        descripcion: String
+        descripcion: String,
+        santoPatrono: String = "",
+        anioConstruccion: Int = 0,
+        fiestaPrincipal: String = ""
     ): Recinto {
         val recinto = Recinto(
             tipo = tipo,
@@ -266,7 +287,10 @@ class CargaDatosIniciales(
             comuna = comuna,
             latitud = latitud,
             longitud = longitud,
-            estadoApertura = estado
+            estadoApertura = estado,
+            santoPatrono = santoPatrono,
+            anioConstruccion = anioConstruccion,
+            fiestaPrincipal = fiestaPrincipal
         )
 
         // Horario de lunes a sabado

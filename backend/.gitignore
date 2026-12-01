@@ -5,3 +5,8 @@ out/
 .idea/
 *.iml
 local.properties
+
+# Base de datos H2 en archivo: dato generado, no codigo fuente
+datos/
+
+.kotlin/

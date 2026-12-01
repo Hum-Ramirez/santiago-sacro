@@ -3,14 +3,18 @@ spring:
     name: santiago-sacro-api
 
   datasource:
-    url: jdbc:h2:mem:santiagosacro;DB_CLOSE_DELAY=-1
+    # H2 en archivo: los datos sobreviven al reinicio del backend.
+    # El archivo queda en backend/datos/santiagosacro.mv.db y esta en .gitignore.
+    url: jdbc:h2:file:./datos/santiagosacro
     driver-class-name: org.h2.Driver
     username: sa
     password:
 
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      # update crea lo que falta y conserva los datos. Con create-drop,
+      # que borraba el esquema al apagar, la persistencia no serviria de nada.
+      ddl-auto: update
     open-in-view: false
     show-sql: true
     properties:

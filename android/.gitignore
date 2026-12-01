@@ -7,3 +7,12 @@ build/
 /captures
 .externalNativeBuild
 .cxx
+
+# Firma del APK: la llave privada y su clave NUNCA van al repositorio
+*.jks
+*.keystore
+keystore.properties
+
+# Salida del asistente de firma y cache de Kotlin
+/app/release
+.kotlin/

@@ -5,66 +5,114 @@
 MVP movil para la Red Patrimonial del Arzobispado de Santiago.
 Asignatura **DSY1105 Desarrollo de Aplicaciones Moviles**, Duoc UC.
 
-Entrega correspondiente a la **Prueba 2**.
+Entrega correspondiente a la **Prueba 3**: proyecto completo, con la
+aplicacion movil consumiendo la API REST del backend.
 
 ## Contenido del repositorio
 
 ```
 santiago-sacro/
-├── backend/   API REST en Kotlin + Spring Boot (JWT, JPA, H2)
-└── android/   App movil en Kotlin + Jetpack Compose (MVVM, Room)
+├── backend/              API REST en Kotlin + Spring Boot (JWT, JPA, H2)
+├── android/              App movil en Kotlin + Jetpack Compose (MVVM, Room)
+├── MAPA_APP_BACKEND.md   Que archivo del backend atiende cada accion de la app
+└── README.md
 ```
 
 Cada carpeta tiene su propio README con instrucciones detalladas.
 
-## Las dos partes no estan conectadas en esta entrega
+## Las dos partes ahora estan conectadas
 
-El enunciado de la Prueba 2 indica que la aplicacion movil **no debe conectarse
-al backend en esta etapa**, y que la integracion se realiza durante la Unidad 3.
+A diferencia de la entrega anterior, donde el enunciado pedia expresamente que
+la aplicacion **no** se conectara al backend, en esta entrega la app consume la
+API REST.
 
-Por eso cada parte se prueba por separado:
+La estrategia es **la red primero, la copia local despues**:
 
-- **La app movil funciona sola.** Su base de datos local es la fuente de datos,
-  no un cache. No hay que levantar ningun servidor.
-- **El backend funciona solo.** Se prueba con Postman o con el archivo
-  `peticiones.http`.
+1. El repositorio pide los datos al backend.
+2. Si responde, guarda una copia en Room y devuelve lo que llego.
+3. Si no responde, lee la copia guardada y devuelve eso.
 
-La capa de red de la app (Retrofit, los DTO y el interceptor del token) sigue
-construida y compilando, pero ningun repositorio la consume.
+El servidor es la fuente de verdad; la base local de 7 tablas paso de ser la
+fuente de datos a ser un **cache**. Eso cierra la HU14 en su parte de lectura:
+la aplicacion sigue funcionando con el backend apagado, mostrando lo ultimo que
+alcanzo a sincronizar.
 
-## Como probar cada parte
+La regla, en una frase: **leer funciona sin conexion; iniciar sesion y
+escribir necesitan servidor.** Una escritura que nadie autorizo no se puede
+guardar en ninguna parte, y un token de sesion lo tiene que firmar el servidor.
 
-**App movil:** abrir `android` en Android Studio y ejecutar en un emulador con
-Google Play Services o en un telefono fisico. Los datos se siembran solos en el
-primer arranque.
+El cambio no toco ninguna pantalla ni ningun ViewModel: los repositorios
+conservaron sus firmas y solo cambio de donde construyen los DTO.
 
-**Backend:** abrir `backend` en IntelliJ y ejecutar `SantiagoSacroApplication.kt`.
-Queda en `http://localhost:8080` con datos sinteticos ya cargados. Para probar
-los endpoints, abrir `backend/peticiones.http` en IntelliJ o importar
-`backend/SantiagoSacro.postman_collection.json` en Postman.
+## Como ejecutar el proyecto completo
 
-## Cobertura de la Prueba 2
+**1. El backend primero.** Abrir `backend` en IntelliJ y ejecutar
+`SantiagoSacroApplication.kt`. Queda en `http://localhost:8080` con los datos
+sinteticos ya cargados.
+
+Los datos ahora **persisten entre reinicios**: la base H2 vive en el archivo
+`backend/datos/santiagosacro.mv.db`. Para reiniciar los datos desde cero, basta
+borrar esa carpeta.
+
+La consola de la base queda en `http://localhost:8080/h2-console`, con la URL
+JDBC `jdbc:h2:file:./datos/santiagosacro`, usuario `sa` y clave vacia.
+
+**2. Despues la app.** Abrir `android` en Android Studio y ejecutar en un
+emulador **con Google Play Services** (el lector de QR lo necesita).
+
+La aplicacion apunta a `http://10.0.2.2:8080/`, que es la direccion con la que
+el emulador alcanza el localhost del computador.
+
+> **Para instalar el APK en un telefono fisico** hay que compilar con la IP
+> local del computador en vez de `10.0.2.2`, que es un alias que solo traduce
+> el emulador. Las instrucciones estan en `android/README.md`.
+
+### Cuentas de prueba
+
+| Correo | Clave | Rol |
+|---|---|---|
+| `visitante@correo.cl` | `Visita123` | Visitante |
+| `encargado.sanfrancisco@iglesiadesantiago.cl` | `Encargado123` | Encargado de San Francisco |
+| `encargado.lamerced@iglesiadesantiago.cl` | `Encargado123` | Encargado de La Merced |
+| `admin@santiagosacro.cl` | `Admin123` | Administrador |
+
+Las claves se guardan en el backend con BCrypt. La app no guarda ninguna clave.
+
+## Cobertura de la Prueba 3
 
 | Exigencia del enunciado | Estado |
 |---|---|
-| Backend con avance minimo del 75% | 24 endpoints, 14 tablas, JWT con roles y autorizacion por recinto |
-| Interfaz grafica al 100% con navegacion funcional | 10 pantallas enlazadas con Navigation Compose |
-| Base de datos local | Room con 7 tablas, como fuente de datos de la aplicacion |
+| Proyecto completo: app movil + backend | 47 archivos Kotlin en la app, 42 en el backend |
+| Aplicacion consumiendo la API REST | 18 endpoints consumidos de los 24 disponibles |
+| Autenticacion | JWT firmado con HS256, claves con BCrypt, autorizacion por recinto |
+| Base de datos del servidor | H2 en archivo, 14 tablas, con persistencia entre reinicios |
+| Base de datos local | Room con 7 tablas, como cache de la API |
 | Lectura de codigos QR | ML Kit Google Code Scanner, sin permiso de camara |
+| Recurso nativo | GPS con FusedLocationProvider y formula de Haversine |
+| APK firmado | `assembleRelease` con keystore propio, fuera del repositorio |
 | Video de presentacion | Entregado aparte |
 
-Funcionalidad adicional, no exigida por esta entrega: geolocalizacion con
-`FusedLocationProvider` y ordenamiento por cercania con la formula de Haversine.
+El documento `MAPA_APP_BACKEND.md` recorre las diez acciones principales de la
+aplicacion y, para cada una, nombra el archivo y la linea del backend que la
+atiende. Es la documentacion de la integracion y la guia del video.
 
 ## Alcance frente a las historias de usuario
 
-De las 31 historias comprometidas, **22 estan implementadas**, 1 es parcial,
-1 esta diferida por instruccion del enunciado (HU14, sincronizacion) y 7 quedan
-pendientes, de las cuales 6 son de prioridad *Should*. De las 18 historias
-**Must**, 16 estan construidas.
+De las 31 historias comprometidas:
 
-El detalle historia por historia, con su estado y la pantalla que la resuelve,
-esta en el documento de historias de usuario de la entrega.
+- **23 implementadas**
+- **4 parciales**: HU10 (ubicar un evento en el mapa), HU13 (el visitante ve los
+  bloques excepcionales, pero el encargado no los crea desde la app), HU14
+  (sincroniza lecturas, sin cola de escrituras pendientes) y HU25 (los guias
+  vienen del servidor, pero no se administran desde la app)
+- **4 pendientes**: HU05 (galeria), HU19 (rutas sugeridas), HU29 (publicar
+  avisos) y HU30 (editar o cancelar un evento), todas de prioridad *Should*
+
+**De las 18 historias Must, 16 estan completas y 2 parciales.** Ninguna queda
+sin implementar.
+
+El detalle historia por historia esta en el documento de historias de usuario
+de la entrega.
 
 ## Datos ficticios
 

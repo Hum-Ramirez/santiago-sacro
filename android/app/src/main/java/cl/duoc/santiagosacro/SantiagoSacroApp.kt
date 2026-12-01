@@ -14,10 +14,14 @@ import cl.duoc.santiagosacro.ubicacion.ServicioUbicacion
  * Cumple el mismo papel que Hilt pero sin generacion de codigo,
  * que para el tamano de este MVP es mas simple de explicar y mantener.
  *
- * En esta entrega la aplicacion no se conecta al backend: los repositorios
- * reciben los DAO de Room en vez del cliente de red. La capa de Retrofit se
- * sigue construyendo y queda disponible, lista para la Unidad 3, pero ningun
- * repositorio la consume.
+ * En esta entrega la aplicacion consume el backend. Cada repositorio recibe
+ * el cliente de red y, los que cachean, tambien sus DAO de Room: la API es la
+ * fuente de verdad y la base local es el respaldo para seguir funcionando sin
+ * conexion.
+ *
+ * El orden de construccion importa: la sesion primero, porque el cliente de
+ * Retrofit necesita leer de ella el token para su interceptor; despues la base
+ * de datos; y al final los repositorios, que reciben las dos cosas.
  */
 object Contenedor {
 
@@ -28,7 +32,7 @@ object Contenedor {
     lateinit var sembrador: Sembrador
         private set
 
-    /** Capa de red construida y sin usar: se conecta en la Unidad 3. */
+    /** Cliente de la API REST, con el interceptor que agrega el token JWT. */
     lateinit var api: ApiSantiagoSacro
         private set
 
@@ -60,12 +64,13 @@ object Contenedor {
         )
 
         authRepositorio = AuthRepositorio(
+            api = api,
             usuarioDao = baseDatos.usuarioDao(),
-            sesion = sesion,
-            sembrador = sembrador
+            sesion = sesion
         )
 
         recintoRepositorio = RecintoRepositorio(
+            api = api,
             dao = baseDatos.recintoDao(),
             horarioDao = baseDatos.horarioDao(),
             eventoDao = baseDatos.eventoDao(),
@@ -73,17 +78,16 @@ object Contenedor {
         )
 
         eventoRepositorio = EventoRepositorio(
+            api = api,
             eventoDao = baseDatos.eventoDao(),
             sembrador = sembrador
         )
 
         encargadoRepositorio = EncargadoRepositorio(
+            api = api,
             recintoDao = baseDatos.recintoDao(),
-            usuarioDao = baseDatos.usuarioDao(),
             eventoDao = baseDatos.eventoDao(),
-            solicitudDao = baseDatos.solicitudDao(),
-            sesion = sesion,
-            sembrador = sembrador
+            sesion = sesion
         )
 
         rutaRepositorio = RutaRepositorio(
@@ -92,6 +96,7 @@ object Contenedor {
         )
 
         solicitudRepositorio = SolicitudRepositorio(
+            api = api,
             solicitudDao = baseDatos.solicitudDao(),
             sesion = sesion
         )

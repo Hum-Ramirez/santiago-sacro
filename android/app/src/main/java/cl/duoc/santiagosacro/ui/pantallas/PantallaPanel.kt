@@ -22,7 +22,7 @@ import cl.duoc.santiagosacro.ui.viewmodel.PanelViewModel
  * Reune las tres funciones administrativas de la primera entrega:
  * estado del recinto, publicacion de eventos y gestion de solicitudes.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PantallaPanel(
     viewModel: PanelViewModel,
@@ -187,8 +187,20 @@ fun PantallaPanel(
                     Text("Categoria", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        estado.categorias.take(3).forEach { categoria ->
+                    // FlowRow en vez de Row: los chips bajan de linea cuando no
+                    // caben, asi se ven las cuatro categorias del catalogo.
+                    //
+                    // Antes habia un take(3) que descartaba la cuarta, y esta
+                    // pantalla ya vive dentro de un Column con verticalScroll,
+                    // asi que tampoco sirve un horizontalScroll aqui: dos
+                    // desplazamientos anidados se disputan el gesto del dedo y
+                    // la pagina deja de bajar. Al envolver, no hay gesto nuevo
+                    // que competir.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        estado.categorias.forEach { categoria ->
                             ChipFiltro(
                                 texto = categoria.nombre,
                                 activo = idCategoria == categoria.id,

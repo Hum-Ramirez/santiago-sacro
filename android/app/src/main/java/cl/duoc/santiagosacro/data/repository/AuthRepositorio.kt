@@ -2,93 +2,94 @@ package cl.duoc.santiagosacro.data.repository
 
 import cl.duoc.santiagosacro.core.Resultado
 import cl.duoc.santiagosacro.core.SesionLocal
-import cl.duoc.santiagosacro.data.local.Sembrador
-import cl.duoc.santiagosacro.data.local.UsuarioLocal
+import cl.duoc.santiagosacro.core.llamadaSegura
 import cl.duoc.santiagosacro.data.local.UsuarioDao
+import cl.duoc.santiagosacro.data.local.UsuarioLocal
+import cl.duoc.santiagosacro.data.remote.ApiSantiagoSacro
 import cl.duoc.santiagosacro.data.remote.dto.AuthRespuesta
+import cl.duoc.santiagosacro.data.remote.dto.LoginPeticion
+import cl.duoc.santiagosacro.data.remote.dto.RegistroPeticion
 
 /**
- * Autenticacion contra la tabla usuario_local del telefono.
+ * Autenticacion contra el backend.
  *
- * En esta entrega la aplicacion no se conecta al backend, asi que la app
- * valida sola. Es una demostracion del flujo de acceso, no un control de
- * seguridad: quien tiene el dispositivo puede leer la tabla. La
- * autenticacion real vive en el backend, donde la clave se guarda con
- * BCrypt en el campo claveHash y se responde con un JWT firmado.
+ * Es el unico repositorio SIN respaldo local, y es una decision, no una
+ * omision: un token de sesion lo tiene que emitir y firmar el servidor. Una
+ * validacion hecha dentro del telefono, contra una tabla que el dueno del
+ * dispositivo puede leer y modificar, no autoriza nada; solo simula el flujo.
+ * En la entrega anterior eso era lo unico posible porque no habia conexion, y
+ * el token era el texto "local-" mas el id. Ahora el token es un JWT real,
+ * firmado con HS256 por JwtService del backend.
+ *
+ * De ahi se sigue la regla del proyecto: LEER funciona sin conexion, pero
+ * INICIAR SESION y ESCRIBIR necesitan servidor.
+ *
+ * La tabla usuario_local cambia de papel: deja de ser un almacen de
+ * credenciales y pasa a ser un cache del perfil. Guarda nombre, rol y el
+ * recinto administrado para poder mostrarlos sin red, y nunca la clave: esa
+ * vive solo en el backend, cifrada con BCrypt.
  *
  * Las firmas no cambiaron, asi que el AccesoViewModel sigue igual.
  */
 class AuthRepositorio(
+    private val api: ApiSantiagoSacro,
     private val usuarioDao: UsuarioDao,
-    private val sesion: SesionLocal,
-    private val sembrador: Sembrador
+    private val sesion: SesionLocal
 ) {
 
     /**
-     * Valida el acceso en dos pasos separados a proposito:
-     * primero busca por correo, despues compara la clave.
+     * Inicia sesion contra POST /api/auth/login.
      *
-     * Se podria resolver en una sola consulta con
-     * "WHERE correo = :correo AND clave = :clave", pero entonces la decision
-     * de que significa "clave correcta" quedaria escrita dentro del SQL. El
-     * DAO busca; el repositorio decide.
+     * El backend compara la clave con BCrypt y, si calza, responde un JWT.
+     * El token se guarda en SesionLocal y desde ese momento el interceptor de
+     * ClienteRetrofit lo agrega como cabecera Authorization en cada peticion,
+     * sin que ningun repositorio tenga que acordarse de hacerlo.
      */
     suspend fun login(correo: String, clave: String): Resultado<AuthRespuesta> {
-        sembrador.sembrarSiHaceFalta()
+        val peticion = LoginPeticion(
+            correo = correo.trim().lowercase(),
+            clave = clave
+        )
 
-        val usuario = usuarioDao.porCorreo(correo.trim().lowercase())
-            ?: return Resultado.Error("No existe una cuenta con ese correo")
-
-        if (usuario.clave != clave) {
-            return Resultado.Error("La clave no es correcta")
+        return when (val remoto = llamadaSegura { api.login(peticion) }) {
+            is Resultado.Exito -> {
+                guardarSesion(remoto.datos)
+                cachearPerfil(remoto.datos)
+                Resultado.Exito(remoto.datos)
+            }
+            is Resultado.Error -> remoto
         }
-
-        val respuesta = construirRespuesta(usuario)
-        guardarSesion(respuesta)
-        return Resultado.Exito(respuesta)
     }
 
     /**
-     * Registro de visitante. Siempre crea el usuario con rol VISITANTE:
-     * nadie puede registrarse y asignarse el rol de encargado, igual que en
-     * el backend.
+     * Registro de visitante contra POST /api/auth/registro.
      *
-     * El insert del DAO no lleva estrategia de conflicto, asi que un correo
-     * repetido choca con el indice unico y lanza excepcion. Eso es lo que se
-     * quiere: es un error de negocio que la app tiene que informar, no algo
-     * que deba resolverse en silencio sobrescribiendo la cuenta del otro.
+     * El rol no se envia: lo asigna el backend, que siempre crea VISITANTE.
+     * Es la misma regla que ya estaba, pero ahora decidida donde corresponde,
+     * porque una peticion se puede modificar y el servidor no.
+     *
+     * Un correo repetido lo detecta el indice unico de la tabla usuario del
+     * backend y vuelve como 400, que llamadaSegura traduce a un mensaje
+     * legible.
      */
     suspend fun registrar(
         nombre: String,
         correo: String,
         clave: String
     ): Resultado<AuthRespuesta> {
-        sembrador.sembrarSiHaceFalta()
+        val peticion = RegistroPeticion(
+            nombre = nombre.trim(),
+            correo = correo.trim().lowercase(),
+            clave = clave
+        )
 
-        val correoLimpio = correo.trim().lowercase()
-
-        if (usuarioDao.porCorreo(correoLimpio) != null) {
-            return Resultado.Error("Ya existe una cuenta registrada con ese correo")
-        }
-
-        return try {
-            usuarioDao.insertar(
-                UsuarioLocal(
-                    correo = correoLimpio,
-                    clave = clave,
-                    nombre = nombre.trim(),
-                    rol = "VISITANTE"
-                )
-            )
-
-            val guardado = usuarioDao.porCorreo(correoLimpio)
-                ?: return Resultado.Error("No se pudo crear la cuenta")
-
-            val respuesta = construirRespuesta(guardado)
-            guardarSesion(respuesta)
-            Resultado.Exito(respuesta)
-        } catch (e: Exception) {
-            Resultado.Error("No se pudo crear la cuenta: " + (e.message ?: "error desconocido"))
+        return when (val remoto = llamadaSegura { api.registrar(peticion) }) {
+            is Resultado.Exito -> {
+                guardarSesion(remoto.datos)
+                cachearPerfil(remoto.datos)
+                Resultado.Exito(remoto.datos)
+            }
+            is Resultado.Error -> remoto
         }
     }
 
@@ -100,31 +101,64 @@ class AuthRepositorio(
 
     fun nombreUsuario(): String = sesion.nombre ?: "Visitante"
 
-    /** El recinto que administra el usuario de la sesion, si es encargado. */
+    /**
+     * El recinto que administra el usuario de la sesion, leido del cache del
+     * perfil. La autorizacion de verdad la hace el backend con el JWT; esto
+     * sirve para que el panel sepa que mostrar sin preguntar de nuevo.
+     */
     suspend fun recintoAdministrado(): Long? {
         val correo = sesion.correo ?: return null
         return usuarioDao.porCorreo(correo)?.idRecintoAdministrado
     }
 
-    /**
-     * Arma la misma respuesta que devolvia el backend. El token no es un JWT
-     * firmado sino una marca local: SesionLocal solo necesita un texto no
-     * vacio para considerar que hay sesion abierta, y eso es lo que mantiene
-     * el caso de uso de no volver a iniciar sesion al reabrir la app.
-     */
-    private fun construirRespuesta(usuario: UsuarioLocal) = AuthRespuesta(
-        token = "local-" + usuario.id,
-        tipo = "Local",
-        correo = usuario.correo,
-        nombre = usuario.nombre,
-        rol = usuario.rol,
-        expiraEnMs = 0L
-    )
+    // ------------------------------------------------------------ privados
 
     private fun guardarSesion(datos: AuthRespuesta) {
         sesion.token = datos.token
         sesion.nombre = datos.nombre
         sesion.correo = datos.correo
         sesion.rol = datos.rol
+    }
+
+    /**
+     * Guarda el perfil en usuario_local para tenerlo disponible sin red.
+     *
+     * Pide GET /api/auth/perfil, que responde los recintos administrados; esa
+     * informacion no viene en la respuesta del login. Se ejecuta DESPUES de
+     * guardarSesion porque el interceptor necesita el token ya guardado para
+     * poder firmar esta peticion.
+     *
+     * La columna clave se escribe vacia a proposito. La tabla ya no autentica
+     * a nadie: si guardara la clave en texto plano seria una copia innecesaria
+     * de un secreto que el backend protege con BCrypt.
+     */
+    private suspend fun cachearPerfil(datos: AuthRespuesta) {
+        val idRecinto = when (val perfil = llamadaSegura { api.perfil() }) {
+            is Resultado.Exito -> perfil.datos.recintosAdministrados.firstOrNull()?.id
+            is Resultado.Error -> null
+        }
+
+        val existente = usuarioDao.porCorreo(datos.correo)
+
+        if (existente == null) {
+            usuarioDao.insertar(
+                UsuarioLocal(
+                    correo = datos.correo,
+                    clave = "",
+                    nombre = datos.nombre,
+                    rol = datos.rol,
+                    idRecintoAdministrado = idRecinto
+                )
+            )
+        } else {
+            usuarioDao.actualizar(
+                existente.copy(
+                    clave = "",
+                    nombre = datos.nombre,
+                    rol = datos.rol,
+                    idRecintoAdministrado = idRecinto ?: existente.idRecintoAdministrado
+                )
+            )
+        }
     }
 }

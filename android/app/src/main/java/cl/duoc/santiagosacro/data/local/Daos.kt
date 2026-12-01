@@ -31,6 +31,45 @@ interface RecintoDao {
 
     @Query("UPDATE recinto_local SET estadoApertura = :estado WHERE idRecinto = :id")
     suspend fun cambiarEstado(id: Long, estado: String)
+
+    // ---- agregados para cachear lo que llega de la API ----
+
+    /**
+     * Crea solo las filas que todavia no existen.
+     *
+     * IGNORE en vez de REPLACE porque el listado de la API trae un resumen
+     * incompleto: si la fila ya estaba, reemplazarla borraria la direccion, la
+     * resena y los datos de patrimonio que guardo una visita previa a la ficha.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertarSiFaltan(recintos: List<RecintoLocal>)
+
+    /**
+     * Refresca solo las columnas que el resumen de la API si trae.
+     *
+     * Es la otra mitad de insertarSiFaltan: juntas forman un upsert que
+     * actualiza lo que cambio sin tocar lo que el resumen no conoce. Misma
+     * logica que cambiarEstado, aplicada a varias columnas en vez de una.
+     */
+    @Query(
+        "UPDATE recinto_local SET nombre = :nombre, tipo = :tipo, comuna = :comuna, " +
+            "latitud = :latitud, longitud = :longitud, estadoApertura = :estadoApertura, " +
+            "fechaSync = :fechaSync WHERE idRecinto = :id"
+    )
+    suspend fun actualizarResumen(
+        id: Long,
+        nombre: String,
+        tipo: String,
+        comuna: String,
+        latitud: Double,
+        longitud: Double,
+        estadoApertura: String,
+        fechaSync: Long
+    )
+
+    /** Guarda la fila completa que viene del detalle. Aca REPLACE si es correcto. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun guardarDetalle(recinto: RecintoLocal)
 }
 
 @Dao
@@ -147,6 +186,26 @@ interface SolicitudDao {
      */
     @Update
     suspend fun actualizar(solicitud: SolicitudLocal)
+
+    // ---- agregados para cachear lo que llega de la API ----
+
+    /**
+     * Refresca la copia local de las solicitudes del visitante.
+     *
+     * REPLACE es seguro porque la respuesta del backend trae la fila completa
+     * y conserva el id del servidor: no hay campos que se puedan perder.
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun guardarTodas(solicitudes: List<SolicitudLocal>)
+
+    /**
+     * Limpia las solicitudes de un visitante antes de volver a guardarlas.
+     *
+     * Evita que quede una solicitud que el encargado ya elimino en el
+     * servidor: la copia local se reconstruye completa en cada sincronizacion.
+     */
+    @Query("DELETE FROM solicitud_local WHERE correoSolicitante = :correo")
+    suspend fun borrarPorSolicitante(correo: String)
 }
 
 @Dao
@@ -160,4 +219,17 @@ interface HorarioDao {
 
     @Query("SELECT COUNT(*) FROM horario_local")
     suspend fun cantidad(): Int
+
+    // ---- agregado para cachear lo que llega de la API ----
+
+    /**
+     * Borra los horarios de un recinto antes de guardar los nuevos.
+     *
+     * Hace falta porque el id de horario_local es autoGenerate y el horario
+     * que entrega la API no trae id: con REPLACE no habria nada que reemplazar
+     * y cada sincronizacion agregaria siete filas mas. Borrar e insertar deja
+     * siempre un solo juego de horarios por recinto.
+     */
+    @Query("DELETE FROM horario_local WHERE idRecinto = :idRecinto")
+    suspend fun borrarPorRecinto(idRecinto: Long)
 }

@@ -2,90 +2,104 @@ package cl.duoc.santiagosacro.data.repository
 
 import cl.duoc.santiagosacro.core.Resultado
 import cl.duoc.santiagosacro.core.SesionLocal
+import cl.duoc.santiagosacro.core.llamadaSegura
 import cl.duoc.santiagosacro.data.local.EventoDao
-import cl.duoc.santiagosacro.data.local.EventoLocal
 import cl.duoc.santiagosacro.data.local.RecintoDao
-import cl.duoc.santiagosacro.data.local.Sembrador
-import cl.duoc.santiagosacro.data.local.SolicitudDao
-import cl.duoc.santiagosacro.data.local.UsuarioDao
+import cl.duoc.santiagosacro.data.remote.ApiSantiagoSacro
+import cl.duoc.santiagosacro.data.remote.dto.CambioEstadoPeticion
+import cl.duoc.santiagosacro.data.remote.dto.EventoPeticion
 import cl.duoc.santiagosacro.data.remote.dto.EventoRespuesta
+import cl.duoc.santiagosacro.data.remote.dto.GestionSolicitudPeticion
 import cl.duoc.santiagosacro.data.remote.dto.GuiaRespuesta
 import cl.duoc.santiagosacro.data.remote.dto.RecintoResumen
 import cl.duoc.santiagosacro.data.remote.dto.SolicitudRespuesta
 
 /**
- * Panel del encargado, trabajando sobre la base local.
+ * Panel del encargado. Todas las operaciones van al backend.
  *
- * Donde antes el backend sabia quien era el usuario por el JWT, aca se
- * identifica por el correo guardado en la sesion y se busca su fila en
- * usuario_local. De esa fila sale el recinto que administra, que es lo que
- * limita sobre que puede operar.
+ * Este es el repositorio que mas cambio al integrar, y el cambio es el que
+ * mejor resume la entrega: LA AUTORIZACION SE FUE AL SERVIDOR.
+ *
+ * En la entrega anterior, cada metodo empezaba buscando el correo de la
+ * sesion en usuario_local, sacaba de ahi el recinto administrado y comparaba:
+ *
+ *     val propio = recintoAdministrado()
+ *     if (propio != idRecinto) return Resultado.Error("No administra ese recinto")
+ *
+ * Funcionaba para demostrar la regla, pero no la hacia cumplir: la
+ * comparacion corria dentro del telefono, sobre una tabla que el dueno del
+ * dispositivo puede editar. Ahora la misma verificacion la hace el backend,
+ * en verificarQueAdministra, a partir del JWT que viaja en la cabecera. El
+ * telefono ya no decide quien tiene permiso; solo muestra la respuesta.
+ *
+ * Por eso aqui ya no se leen usuario_local ni solicitud_local: la unica
+ * escritura local que queda es refrescar el cache despues de que el servidor
+ * confirmo el cambio, para que el mapa no muestre un estado viejo.
+ *
+ * No hay respaldo sin conexion, y es deliberado: una escritura que nadie
+ * autorizo no se puede guardar en ninguna parte.
  */
 class EncargadoRepositorio(
+    private val api: ApiSantiagoSacro,
     private val recintoDao: RecintoDao,
-    private val usuarioDao: UsuarioDao,
     private val eventoDao: EventoDao,
-    private val solicitudDao: SolicitudDao,
-    private val sesion: SesionLocal,
-    private val sembrador: Sembrador
+    private val sesion: SesionLocal
 ) {
 
     /**
-     * Los recintos del encargado de la sesion.
+     * Los recintos del encargado de la sesion, desde
+     * GET /api/encargado/mis-recintos.
      *
-     * En el backend un encargado puede administrar varios recintos, porque
-     * la relacion usuario-recinto es N:M a traves de la tabla
-     * usuario_recinto. Aca se simplifico a un campo nullable en
-     * usuario_local, asi que la lista trae uno o ninguno.
+     * Aqui se nota una diferencia entre los dos modelos: en el backend la
+     * relacion usuario-recinto es N:M a traves de la tabla usuario_recinto, y
+     * un encargado puede administrar varios. En la copia local se habia
+     * simplificado a una columna nullable en usuario_local, asi que traia uno
+     * o ninguno. Al pedirlo al servidor vuelve a ser una lista de verdad.
      */
     suspend fun misRecintos(): Resultado<List<RecintoResumen>> {
-        sembrador.sembrarSiHaceFalta()
-
-        val idRecinto = recintoAdministrado()
-            ?: return Resultado.Error("Su cuenta no tiene recintos asignados")
-
-        val filas = recintoDao.porIds(listOf(idRecinto))
-        return Resultado.Exito(filas.map { it.aResumen() })
-    }
-
-    /**
-     * Cambia el estado de apertura de un recinto.
-     *
-     * Se usa un @Query con UPDATE en vez de la anotacion @Update porque solo
-     * cambia una columna: @Update reescribe la fila completa a partir del
-     * objeto, lo que obligaria a leerla antes para no perder los demas
-     * campos. Despues del cambio se vuelve a leer la fila para devolver el
-     * estado real que quedo guardado, no el que se pidio.
-     *
-     * La verificacion de que el encargado solo toque su propio recinto es la
-     * misma idea del verificarQueAdministra del backend, pero resuelta aca.
-     */
-    suspend fun cambiarEstado(idRecinto: Long, estado: String): Resultado<RecintoResumen> {
-        val propio = recintoAdministrado()
-            ?: return Resultado.Error("Su cuenta no tiene recintos asignados")
-
-        if (propio != idRecinto) {
-            return Resultado.Error("No administra ese recinto")
+        if (!sesion.haySesion) {
+            return Resultado.Error("Debe iniciar sesion para abrir el panel")
         }
 
-        recintoDao.cambiarEstado(idRecinto, estado)
-
-        val fila = recintoDao.porId(idRecinto)
-            ?: return Resultado.Error("No se encontro el recinto")
-
-        return Resultado.Exito(fila.aResumen())
+        return llamadaSegura { api.misRecintos() }
     }
 
     /**
-     * Publica un evento nuevo en la cartelera local.
+     * Cambia el estado de apertura con PATCH /api/recintos/{id}/estado.
      *
-     * El id no lo genera Room, porque evento_local conserva los ids del
-     * servidor y su llave primaria no es autoGenerate. Se calcula a partir
-     * del maximo actual, que es lo que hace el COALESCE(MAX(id), 0) del DAO.
+     * Se usa PATCH y no PUT porque se modifica un solo campo del recinto, no
+     * el recurso completo. Es la misma distincion que en Room entre un
+     * @Query con UPDATE por columna y un @Update con la entidad entera.
      *
-     * El nombre de la categoria se busca en la misma proyeccion DISTINCT que
-     * alimenta los chips, para no duplicar en el codigo una lista que ya
-     * existe en los datos.
+     * Cuando el servidor confirma, se refresca la columna en el cache local
+     * con ese mismo @Query. Asi el mapa muestra el estado nuevo incluso si
+     * despues se pierde la conexion.
+     */
+    suspend fun cambiarEstado(idRecinto: Long, estado: String): Resultado<RecintoResumen> {
+        val peticion = CambioEstadoPeticion(estado = estado)
+
+        return when (
+            val remoto = llamadaSegura { api.cambiarEstado(idRecinto, peticion) }
+        ) {
+            is Resultado.Exito -> {
+                recintoDao.cambiarEstado(idRecinto, remoto.datos.estadoApertura)
+                Resultado.Exito(remoto.datos)
+            }
+            is Resultado.Error -> remoto
+        }
+    }
+
+    /**
+     * Publica un evento con POST /api/recintos/{id}/eventos.
+     *
+     * El id del evento lo asigna el backend. En la entrega anterior habia que
+     * calcularlo con COALESCE(MAX(id), 0) + 1 porque la tabla local conserva
+     * los ids del servidor y su llave primaria no es autoGenerate; ese calculo
+     * desaparecio, que es como debe ser: quien genera un identificador es
+     * quien es dueno del dato.
+     *
+     * El evento confirmado se guarda en el cache para que aparezca en la
+     * cartelera sin esperar la siguiente sincronizacion.
      */
     suspend fun publicarEvento(
         idRecinto: Long,
@@ -95,62 +109,67 @@ class EncargadoRepositorio(
         fecha: String,
         hora: String
     ): Resultado<EventoRespuesta> {
-        val propio = recintoAdministrado()
-            ?: return Resultado.Error("Su cuenta no tiene recintos asignados")
+        val peticion = EventoPeticion(
+            titulo = titulo.trim(),
+            descripcion = descripcion.trim(),
+            idCategoria = idCategoria,
+            fechaInicio = fecha,
+            horaInicio = hora
+        )
 
-        if (propio != idRecinto) {
-            return Resultado.Error("No administra ese recinto")
+        return when (
+            val remoto = llamadaSegura { api.publicarEvento(idRecinto, peticion) }
+        ) {
+            is Resultado.Exito -> {
+                eventoDao.guardarTodos(listOf(remoto.datos.aLocal(idCategoria)))
+                Resultado.Exito(remoto.datos)
+            }
+            is Resultado.Error -> remoto
+        }
+    }
+
+    /**
+     * Las solicitudes dirigidas a los recintos del encargado, desde
+     * GET /api/encargado/solicitudes.
+     *
+     * No se cachean: son datos operativos que el encargado necesita frescos.
+     * Una solicitud que ya respondio otro turno, mostrada como pendiente,
+     * llevaria a responderla dos veces.
+     */
+    suspend fun solicitudes(): Resultado<List<SolicitudRespuesta>> {
+        if (!sesion.haySesion) {
+            return Resultado.Error("Debe iniciar sesion para abrir el panel")
         }
 
-        val recinto = recintoDao.porId(idRecinto)
-            ?: return Resultado.Error("No se encontro el recinto")
-
-        val nombreCategoria = eventoDao.categorias()
-            .firstOrNull { it.idCategoria == idCategoria }
-            ?.categoria
-            ?: "Actividad"
-
-        val nuevo = EventoLocal(
-            id = eventoDao.ultimoId() + 1,
-            titulo = titulo.trim(),
-            fechaInicio = fecha,
-            horaInicio = hora,
-            idCategoria = idCategoria,
-            categoria = nombreCategoria,
-            idRecinto = idRecinto,
-            nombreRecinto = recinto.nombre
-        )
-
-        eventoDao.insertar(nuevo)
-        return Resultado.Exito(nuevo.aRespuesta())
-    }
-
-    /** Las solicitudes dirigidas al recinto que administra el encargado. */
-    suspend fun solicitudes(): Resultado<List<SolicitudRespuesta>> {
-        val idRecinto = recintoAdministrado()
-            ?: return Resultado.Error("Su cuenta no tiene recintos asignados")
-
-        return Resultado.Exito(
-            solicitudDao.porRecinto(idRecinto).map { it.aRespuesta() }
-        )
+        return llamadaSegura { api.solicitudesDelEncargado() }
     }
 
     /**
-     * Los guias voluntarios de cada recinto.
+     * Los guias voluntarios de un recinto, desde
+     * GET /api/encargado/recintos/{id}/guias.
      *
-     * No tienen tabla propia: son los mismos cuatro guias sinteticos que
-     * siembra el backend, aqui como una lista fija. Administrarlos es la
-     * HU25, priorizada como Should y pendiente para la Unidad 3.
+     * En la entrega anterior eran una lista fija escrita en el codigo, porque
+     * no tenian tabla local. Ahora salen de guia_voluntario en el backend,
+     * con su idioma y su disponibilidad reales. Eso cierra la parte de lectura
+     * de la HU25; administrarlos desde la app sigue pendiente.
      */
     suspend fun guias(idRecinto: Long): Resultado<List<GuiaRespuesta>> =
-        Resultado.Exito(GUIAS_POR_RECINTO[idRecinto] ?: emptyList())
+        llamadaSegura { api.guiasDelRecinto(idRecinto) }
 
     /**
-     * Acepta o rechaza una solicitud.
+     * Acepta o rechaza una solicitud con PATCH /api/solicitudes/{id}.
      *
-     * Lee la fila, le cambia el estado y la vuelve a guardar con @Update.
-     * Se usa @Update y no un UPDATE por columna porque al aceptar o rechazar
-     * cambian varios campos a la vez, y la entidad completa los lleva todos.
+     * Las tres validaciones que antes hacia este repositorio ahora las hace
+     * el backend, y responde con el codigo correspondiente que llamadaSegura
+     * traduce a un mensaje:
+     *
+     *   403 -> la solicitud no pertenece a un recinto que administre
+     *   400 -> la solicitud ya fue respondida
+     *   404 -> la solicitud no existe
+     *
+     * El mensaje que vera el encargado si intenta responder la solicitud de
+     * otro templo es "No tiene permiso para esta accion", y esta vez viene del
+     * servidor.
      */
     suspend fun gestionar(
         idSolicitud: Long,
@@ -158,60 +177,12 @@ class EncargadoRepositorio(
         idGuia: Long? = null,
         motivo: String? = null
     ): Resultado<SolicitudRespuesta> {
-
-        val idRecinto = recintoAdministrado()
-            ?: return Resultado.Error("Su cuenta no tiene recintos asignados")
-
-        val solicitud = solicitudDao.porId(idSolicitud)
-            ?: return Resultado.Error("No se encontro la solicitud")
-
-        if (solicitud.idRecinto != idRecinto) {
-            return Resultado.Error("Esa solicitud no pertenece a su recinto")
-        }
-
-        if (solicitud.estado != SolicitudRepositorio.PENDIENTE) {
-            return Resultado.Error("La solicitud ya fue respondida")
-        }
-
-        val guia = GUIAS_POR_RECINTO[idRecinto]?.firstOrNull { it.id == idGuia }
-
-        val actualizada = if (aceptar) {
-            solicitud.copy(
-                estado = SolicitudRepositorio.ACEPTADA,
-                guiaAsignado = guia?.nombre ?: "Guia por confirmar",
-                motivoRechazo = null
-            )
-        } else {
-            solicitud.copy(
-                estado = SolicitudRepositorio.RECHAZADA,
-                guiaAsignado = null,
-                motivoRechazo = motivo ?: "Sin guias disponibles para esa fecha"
-            )
-        }
-
-        solicitudDao.actualizar(actualizada)
-        return Resultado.Exito(actualizada.aRespuesta())
-    }
-
-    private suspend fun recintoAdministrado(): Long? {
-        val correo = sesion.correo ?: return null
-        return usuarioDao.porCorreo(correo)?.idRecintoAdministrado
-    }
-
-    private companion object {
-
-        /** Los mismos guias sinteticos que siembra el backend. */
-        val GUIAS_POR_RECINTO = mapOf(
-            1L to listOf(
-                GuiaRespuesta(3, "Guia voluntario 3", "Espanol", true)
-            ),
-            2L to listOf(
-                GuiaRespuesta(1, "Guia voluntario 1", "Espanol", true),
-                GuiaRespuesta(2, "Guia voluntario 2", "Ingles", true)
-            ),
-            3L to listOf(
-                GuiaRespuesta(4, "Guia voluntario 4", "Espanol", false)
-            )
+        val peticion = GestionSolicitudPeticion(
+            aceptar = aceptar,
+            idGuia = idGuia,
+            motivoRechazo = motivo
         )
+
+        return llamadaSegura { api.gestionarSolicitud(idSolicitud, peticion) }
     }
 }

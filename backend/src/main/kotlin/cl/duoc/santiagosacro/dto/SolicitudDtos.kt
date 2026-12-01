@@ -1,5 +1,6 @@
 package cl.duoc.santiagosacro.dto
 
+import com.fasterxml.jackson.annotation.JsonFormat
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
@@ -32,6 +33,7 @@ data class SolicitudResponse(
     val idRecinto: Long,
     val nombreRecinto: String,
     val fechaVisita: LocalDate,
+    @JsonFormat(pattern = "HH:mm")
     val horaVisita: LocalTime,
     val tamanoGrupo: Int,
     val contacto: String,

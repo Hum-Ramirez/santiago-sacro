@@ -16,7 +16,12 @@ import androidx.room.RoomDatabase
         HorarioLocal::class,
         SolicitudLocal::class
     ],
-    version = 4,
+    // Version 5: la base pasa de ser la fuente de datos a ser un cache del
+    // backend. El esquema no cambio, pero la version sube a proposito para
+    // que fallbackToDestructiveMigration recree la base una vez y no queden
+    // mezcladas las filas sembradas localmente con las que ahora llegan del
+    // servidor, que traen sus propios identificadores.
+    version = 5,
     exportSchema = false
 )
 abstract class BaseDatos : RoomDatabase() {

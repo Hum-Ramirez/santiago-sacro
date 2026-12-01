@@ -37,6 +37,21 @@ class Recinto(
     @Column(name = "estado_apertura", nullable = false, length = 20)
     var estadoApertura: EstadoApertura = EstadoApertura.CERRADO,
 
+    // ---- datos de patrimonio ----
+    // Se incorporaron primero en la copia local de la aplicacion y faltaban
+    // en el servidor. Al integrar las dos partes, el modelo del backend tiene
+    // que ser el que manda: si estos campos no existieran aqui, el detalle que
+    // viaja a la app llegaria sin ellos y la ficha mostraria lineas vacias.
+
+    @Column(name = "santo_patrono", length = 120)
+    var santoPatrono: String = "",
+
+    @Column(name = "anio_construccion")
+    var anioConstruccion: Int = 0,
+
+    @Column(name = "fiesta_principal", length = 120)
+    var fiestaPrincipal: String = "",
+
     @OneToMany(mappedBy = "recinto", cascade = [CascadeType.ALL], orphanRemoval = true)
     var recursos: MutableList<RecursoMultimedia> = mutableListOf(),
 

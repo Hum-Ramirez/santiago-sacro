@@ -74,6 +74,37 @@ fun PantallaMapa(
             MensajeError(estado.mensaje!!, onReintentar = { viewModel.cargar() })
         }
 
+        // HU28: avisos vigentes publicados por los encargados.
+        //
+        // Llegan de GET /api/avisos/vigentes y no se guardan en la base local
+        // a proposito: son informacion del momento, y un aviso vencido seria
+        // peor que no mostrar ninguno. Si no hay conexion, la lista llega
+        // vacia y este bloque simplemente no se dibuja.
+        if (estado.avisos.isNotEmpty()) {
+            Surface(
+                color = Terracota,
+                shape = RoundedCornerShape(0.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(
+                        "Avisos de hoy",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PapelClaro
+                    )
+                    Spacer(Modifier.height(4.dp))
+
+                    estado.avisos.forEach { aviso ->
+                        Text(
+                            aviso.nombreRecinto + ": " + aviso.texto,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PapelClaro
+                        )
+                    }
+                }
+            }
+        }
+
         when {
             estado.cargando -> CargandoCentrado(Modifier.weight(1f))
 

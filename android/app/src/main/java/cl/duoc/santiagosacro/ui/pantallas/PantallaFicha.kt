@@ -149,25 +149,39 @@ fun PantallaFicha(
                             Text("Patrimonio", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(6.dp))
 
-                            Text(
-                                "Santo patrono: " + detalle.santoPatrono,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Piedra
-                            )
-                            Spacer(Modifier.height(4.dp))
+                            // Los datos de patrimonio solo vienen en el detalle
+                            // del recinto, no en el listado. Si la ficha se abre
+                            // sin conexion y nunca se descargo antes, la copia
+                            // local no los tiene y se avisa en vez de mostrar
+                            // lineas en blanco.
+                            if (detalle.santoPatrono.isBlank() && detalle.anioConstruccion == 0) {
+                                Text(
+                                    "Datos no descargados. Conectese al servidor para " +
+                                            "ver la informacion de patrimonio.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Piedra
+                                )
+                            } else {
+                                Text(
+                                    "Santo patrono: " + detalle.santoPatrono,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Piedra
+                                )
+                                Spacer(Modifier.height(4.dp))
 
-                            Text(
-                                "Construccion: " + detalle.anioConstruccion,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Piedra
-                            )
-                            Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Construccion: " + detalle.anioConstruccion,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Piedra
+                                )
+                                Spacer(Modifier.height(4.dp))
 
-                            Text(
-                                "Fiesta principal: " + detalle.fiestaPrincipal,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Piedra
-                            )
+                                Text(
+                                    "Fiesta principal: " + detalle.fiestaPrincipal,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Piedra
+                                )
+                            }
                         }
                     }
 

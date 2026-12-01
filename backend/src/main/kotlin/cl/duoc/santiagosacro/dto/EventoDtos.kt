@@ -1,5 +1,6 @@
 package cl.duoc.santiagosacro.dto
 
+import com.fasterxml.jackson.annotation.JsonFormat
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
 import java.time.LocalDate
@@ -11,6 +12,7 @@ data class EventoResponse(
     val descripcion: String,
     val categoria: String,
     val fechaInicio: LocalDate,
+    @JsonFormat(pattern = "HH:mm")
     val horaInicio: LocalTime,
     val estado: String,
     val idRecinto: Long,
